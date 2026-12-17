@@ -8,6 +8,10 @@ Sources (competitive role queue, PC):
   Korea                      -> https://overwatch.nexon.com/hero/rate       (8 ranks + all ranks)
   Asia / Americas / Europe   -> https://overwatch.blizzard.com/ko-kr/rates/ (8 ranks + all ranks)
 
+Since season 6 (Dec 2026) Nexon's page carries only the filters (maps, ranks, sub-roles) and the hero list; the
+rates come from an API behind a Cloudflare check. The filters and hero names are still read from the page; when
+Korea's rates are not on it, Korea keeps its last published numbers and the other servers are refreshed as usual.
+
 Writes data/index.json, data/<server>.json (heroes, maps, meta), data/<server>/<range>.json (one per rank range:
 'all' or '<lo>-<hi>' over the 8 ranks), history/<server>.json and archive/<server>/<range>.json (one entry per
 day, KST, for the trend charts; --archive-only rebuilds today's entries from data/).
@@ -295,6 +299,20 @@ def resolve_rq():
     RQ["blizzard"] = retry(blizz, "blizzard game modes")
 
 
+def nexon_page():
+    """Returns (filters, heroes_meta) from Nexon's rate page. These do not depend on the rates being on the page."""
+    def go():
+        data = nuxt_payload(curl(f"{NEXON}?input=pc&rq={RQ['nexon']}&role=all&region=korea&map=all"))["data"]
+        filters = (data.get("hero-rate-filters") or {}).get("data") or {}
+        if not filters.get("maps"):
+            raise ValueError("no filters on the page")
+        meta = {x["id"]: {"name": x["name"], "role": x["role"], "sub": x.get("subrole"), "img": x.get("thumbnailUrl")}
+                for x in data.get("hero-rate-heroes") or [] if x.get("id") and x.get("name")}
+        return filters, meta
+
+    return retry(go, "nexon filters")
+
+
 def nexon_fetch(region, rank, mp):
     """Returns (rows, heroes_meta, filters)."""
     q = f"input=pc&rq={RQ['nexon']}&role=all&region={region}&map={'all' if mp == 'all-maps' else mp}"
@@ -303,6 +321,8 @@ def nexon_fetch(region, rank, mp):
 
     def go():
         data = nuxt_payload(curl(f"{NEXON}?{q}"))["data"]
+        if "hero-rate-list" not in data:
+            raise ValueError("rates are not on the page (served by Nexon's API since season 6)")
         hl = data["hero-rate-list"]
         if hl.get("status") != "success" or str(hl.get("rq")) != RQ["nexon"]:
             raise ValueError(f"bad response {hl.get('status')} rq={hl.get('rq')}")
@@ -800,7 +820,7 @@ def main():
     try:
         resolve_rq()
         log(f"Competitive role queue: nexon rq={RQ['nexon']}, blizzard rq={RQ['blizzard']}")
-        _, _, filters = nexon_fetch("korea", "master", "all-maps")
+        filters, nexon_heroes = nexon_page()
     except RuntimeError as e:
         die(f"fetch failed: {e}")
     fmaps = filters.get("maps") or []
@@ -862,7 +882,7 @@ def main():
     src = {s: (kind, reg) for s, _, kind, reg in SV}
     log(f"Fetching {len(jobs)} stat pages...")
     raw = {s: {r: {} for r in RANKS + ["all"]} for s, _, _, _ in SV}
-    meta_kr, meta_bz, meta_cn = {}, {}, {}
+    meta_kr, meta_bz, meta_cn = dict(nexon_heroes), {}, {}   # Korean names and roles even when Korea's rates are out
 
     def work(job):
         s, r, m = job
