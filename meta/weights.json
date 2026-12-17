@@ -1,8 +1,8 @@
 {
  "weights": {
-  "wr": 35,
-  "pr": 31,
-  "br": 34
+  "wr": 34,
+  "pr": 33,
+  "br": 33
  },
  "status": "tuned",
  "criterion": "developers",
@@ -17,18 +17,19 @@
   "2026-09-09",
   "2026-10-07",
   "2026-10-14",
-  "2026-11-04"
+  "2026-11-04",
+  "2026-12-03"
  ],
- "labels": 357,
+ "labels": 453,
  "target": {
-  "wr": 35,
-  "pr": 31,
-  "br": 34
+  "wr": 34,
+  "pr": 33,
+  "br": 33
  },
  "leaveOneOutSpread": 11,
- "score": 0.634,
- "scoreTarget": 0.634,
- "scoreOldDefault": 0.607,
+ "score": 0.504,
+ "scoreTarget": 0.504,
+ "scoreOldDefault": 0.478,
  "history": [
   {
    "at": "2026-11-15T05:54+09:00",
@@ -47,7 +48,16 @@
     "pr": 31,
     "br": 34
    }
+  },
+  {
+   "at": "2026-12-17T15:11+00:00",
+   "patch": "2026-12-03",
+   "weights": {
+    "wr": 34,
+    "pr": 33,
+    "br": 33
+   }
   }
  ],
- "evaluatedAt": "2026-11-15T07:01+09:00"
+ "evaluatedAt": "2026-12-17T15:11+00:00"
 }
