@@ -8,9 +8,9 @@ Sources (competitive role queue, PC):
   Korea                      -> https://overwatch.nexon.com/hero/rate       (8 ranks + all ranks)
   Asia / Americas / Europe   -> https://overwatch.blizzard.com/ko-kr/rates/ (8 ranks + all ranks)
 
-Since season 6 (Dec 2026) Nexon's page carries only the filters (maps, ranks, sub-roles) and the hero list; the
-rates come from an API behind a Cloudflare check. The filters and hero names are still read from the page; when
-Korea's rates are not on it, Korea keeps its last published numbers and the other servers are refreshed as usual.
+Since season 6 (Dec 2026) Nexon's list page carries only the filters and the hero list. Each hero's own page
+(/hero/rate/<hero>) still carries the rates of every hero for the chosen rank and map, so Korea is read from there.
+If that stops too, Korea keeps its last published numbers and the other servers are refreshed as usual.
 
 Writes data/index.json, data/<server>.json (heroes, maps, meta), data/<server>/<range>.json (one per rank range:
 'all' or '<lo>-<hi>' over the 8 ranks), history/<server>.json and archive/<server>/<range>.json (one entry per
@@ -37,6 +37,7 @@ from datetime import datetime, timedelta, timezone
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
 NEXON = "https://overwatch.nexon.com/hero/rate"
+NEXON_HERO = "ana"   # any hero: each hero page carries the rates of all heroes
 BLIZZ = "https://overwatch.blizzard.com/ko-kr/rates/data/"
 KST = timezone(timedelta(hours=9))
 
@@ -320,20 +321,29 @@ def nexon_fetch(region, rank, mp):
         q += f"&rank={rank}"
 
     def go():
-        data = nuxt_payload(curl(f"{NEXON}?{q}"))["data"]
-        if "hero-rate-list" not in data:
-            raise ValueError("rates are not on the page (served by Nexon's API since season 6)")
-        hl = data["hero-rate-list"]
-        if hl.get("status") != "success" or str(hl.get("rq")) != RQ["nexon"]:
-            raise ValueError(f"bad response {hl.get('status')} rq={hl.get('rq')}")
-        lst = (hl.get("data") or {}).get("list") or []
+        data = nuxt_payload(curl(f"{NEXON}/{NEXON_HERO}?{q}"))["data"]
+        key = next((k for k in data if k.startswith("hero-rate-list:")), None)
+        if not key:
+            raise ValueError("no rates on the hero page")
+        # The key holds the filters the page really used; a filter it does not know falls back to the default.
+        sel = json.loads(key.split(":", 1)[1])
+        filters = (data.get("hero-rate-filters") or {}).get("data") or {}
+        seasons = data["hero-rate-labs-seasons"]["data"]["list"]
+        want = {"season": next(x["seasonHex"] for x in seasons if x.get("isCurrent")),
+                "queueType": int(RQ["nexon"]), "tier": RANKS.index(rank) + 1 if rank else 0,
+                "map": "all" if mp == "all-maps" else next(x["hexValue"] for x in filters["maps"] if x["value"] == mp),
+                "region": region, "input": "pc"}
+        if sel != want:
+            raise ValueError(f"filters not applied: {sel}")
+        info = {x["id"]: x for x in data["hero-rate-heroes"]}
         rows, meta = {}, {}
-        for x in lst:
+        for x in (data[key] or {}).get("list") or []:
             pr, wr, br = x.get("pickRate"), x.get("winRate"), x.get("banRate")
             miss = pr is None or pr < 0 or wr is None or wr < 0
             rows[x["heroId"]] = None if miss else [float(pr), float(wr), float(max(br or 0, 0))]
-            meta[x["heroId"]] = {"name": x["name"], "role": x["role"], "sub": x.get("subrole"), "img": x.get("thumbnailUrl")}
-        return rows, meta, (data.get("hero-rate-filters") or {}).get("data") or {}
+            h = info[x["heroId"]]
+            meta[x["heroId"]] = {"name": h["name"], "role": h["role"], "sub": h.get("subrole"), "img": h.get("thumbnailUrl")}
+        return rows, meta, filters
 
     return retry(go, f"nexon {region}/{rank}/{mp}", source="nexon")
 
